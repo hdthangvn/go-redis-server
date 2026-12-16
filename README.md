@@ -1,4 +1,4 @@
-go-redis-server - ghi chú học tập (lecture 1 đến 5)
+go-redis-server - ghi chú học tập (lecture 1 đến 6)
 
 File này tóm tắt khái niệm cốt lõi của từng lecture, không đi sâu từng dòng code.
 Dùng để ôn lại nhanh, hoặc chuẩn bị trả lời phỏng vấn.
@@ -88,7 +88,30 @@ Chủ đề B - key có thể tự hết hạn (TTL/expiry), giống Redis thậ
 Vấn đề để lại: main.go mỗi lần có dữ liệu mới đều ghép "phần dư cũ + dữ liệu mới" thành 1 slice mới (có thể phải cấp phát lại bộ nhớ) - chấp nhận được với tải nhẹ, nhưng chưa phải cách tối ưu nhất cho server chịu tải cực cao.
 
 
-MẠCH TIẾN HOÁ XUYÊN SUỐT 5 LECTURE (điều quan trọng nhất để nhớ)
+LECTURE 6 - Set và Sorted Set (lecture6_set_sortedset/)
+
+Lưu ý: đây là lecture khó hơn hẳn các lecture trước - có phần thuật toán cấu trúc dữ liệu nâng cao (skip list, B+ tree). Ghi chú dưới đây dừng ở mức khái niệm; phần thuật toán bên trong skip list/B+ tree cố tình để dành ôn sau, không bắt buộc hiểu sâu ngay ở vòng học đầu tiên.
+
+Đề bài: SET/GET (lecture 3-5) chỉ lưu được 1 chuỗi đơn cho mỗi key. Cần thêm 2 kiểu dữ liệu mới cho 1 key: Set (tập hợp không trùng, không thứ tự) và Sorted Set (tập hợp không trùng, có sắp xếp theo điểm số).
+
+Chủ đề A - 1 key giờ có thể là 1 trong 3 loại, không được là 2 loại cùng lúc (keyspace.go):
+- Ý tưởng: mỗi loại dữ liệu (chuỗi, Set, Sorted Set) có 1 kho lưu trữ (map) riêng. Muốn biết 1 key đang thuộc loại nào, hàm KindOf tra lần lượt cả 3 kho.
+- SET (ghi đè key bằng chuỗi mới) luôn xoá sạch key đó khỏi 2 kho còn lại (ReplaceKind) - giống Redis thật: SET được phép đổi hẳn loại của 1 key.
+- Nếu dùng lệnh Set (SADD...) hoặc Sorted Set (ZADD...) trên 1 key đang là loại khác, server trả lỗi WRONGTYPE thay vì âm thầm làm sai - đã test thực tế, đúng hành vi.
+
+Chủ đề B - Simple Set (simple_set.go), SADD/SREM/SISMEMBER/SMEMBERS:
+- Cơ chế: dùng map[string]struct{} - Go không có kiểu Set dựng sẵn, dùng map chỉ để tra "có/không", struct{} vì không tốn bộ nhớ cho value. Add/Rem/kiểm tra thành viên đều gần như tức thời (O(1)).
+- SMEMBERS trả về các thành viên KHÔNG theo thứ tự cố định nào - đúng bản chất Set, đừng kỳ vọng thứ tự lặp lại giữa các lần gọi.
+
+Chủ đề C - Sorted Set (sorted_set.go), ZADD/ZSCORE/ZRANK:
+- Ý tưởng cốt lõi: mỗi thành viên có kèm 1 "điểm số" (score), và tập hợp luôn tự giữ thứ tự theo điểm, thấp đến cao. Nếu điểm bằng nhau, so tiếp theo tên (thứ tự chữ cái) - đã kiểm tra thực tế đúng như vậy.
+- Điểm hay về thiết kế: SortedSet là 1 interface (1 "hợp đồng" gồm 3 hàm Add/Score/Rank), có 2 cách hiện thực khác nhau đứng sau nó - skiplist.go (thuật toán Redis thật dùng) và bplustree.go (thuật toán Dragonfly dùng), chọn qua biến môi trường ZSET_IMPL. Nhờ interface, command_sortedset.go gọi ZADD/ZSCORE/ZRANK mà không cần biết đang chạy cách hiện thực nào bên dưới.
+- Phần bên trong skip list/B+ tree (cách chúng đạt tốc độ tra cứu nhanh - O(log n) - bằng cách giữ nhiều "tầng" con trỏ) là thuật toán nâng cao, để dành ôn kỹ ở vòng học thứ 2 (sau khi học hết 10 lecture), không cần trace từng dòng ngay bây giờ.
+
+Vấn đề để lại: chưa có SORT/SUNION/ZRANGE hay các lệnh tổ hợp phức tạp hơn giữa nhiều key - mỗi lệnh hiện tại chỉ thao tác trên đúng 1 key.
+
+
+MẠCH TIẾN HOÁ XUYÊN SUỐT 6 LECTURE (điều quan trọng nhất để nhớ)
 
 L1: 1 kết nối = 1 goroutine, KHÔNG giới hạn số lượng
   -> vấn đề: quá tải khi có quá nhiều kết nối
@@ -99,5 +122,7 @@ L3: giữ pool, nhưng đọc NHIỀU lệnh/kết nối + hiểu RESP protocol 
 L4: bỏ goroutine-per-connection, dùng 1 thread + epoll/kqueue theo dõi TẤT CẢ kết nối
   -> vấn đề: lệnh RESP bị cắt làm 2 lần đọc thì không ghép lại được; chưa có khái niệm key tự hết hạn
 L5: vá lỗi ghép lệnh bị cắt (pending buffer + ErrIncomplete) + thêm TTL/expiry giống Redis thật
+  -> vấn đề: mỗi key chỉ lưu được 1 chuỗi đơn, chưa có kiểu dữ liệu tập hợp/xếp hạng
+L6: thêm Set và Sorted Set - 1 key giờ có thể là chuỗi, tập hợp không thứ tự, hoặc tập hợp có xếp hạng theo điểm
 
 Mỗi lecture đều sinh ra từ 1 câu hỏi "cách hiện tại còn thiếu gì?" của lecture trước - đây là cách trả lời phỏng vấn tự nhiên nhất khi được hỏi "tại sao code lại thiết kế như vậy".
